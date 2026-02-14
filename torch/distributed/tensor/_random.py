@@ -228,7 +228,12 @@ class OffsetBasedRNGTracker(_RNGStateTracker):
         # for now, we just convert back to cpu here to make sure it always works.
         if self._device.type == "hpu":
             self._device_handle.set_rng_ctx("philox")
-        self._device_handle.set_rng_state(state.to("cpu"))
+        state_cpu = state.to("cpu")
+        philox_state = _PhiloxState(state_cpu)
+        # CUDA generator requires philox offset to be 4-aligned.
+        if philox_state.offset % 4 != 0:
+            philox_state.offset = (philox_state.offset + 3) // 4 * 4
+        self._device_handle.set_rng_state(philox_state.state)
         if self._device.type == "hpu":
             self._device_handle.unset_rng_ctx("philox")
 
@@ -253,6 +258,8 @@ class OffsetBasedRNGTracker(_RNGStateTracker):
                 devices=[self._device], device_type=self._device.type
             ):
                 assert self._device_handle is not None
+                if state.offset % 4 != 0:
+                    state.offset = (state.offset + 3) // 4 * 4
                 self._device_handle.set_rng_state(state.state)
                 try:
                     yield  # execute the region code
